@@ -5,7 +5,7 @@ These rules apply to all code and test files, and every PR review checks them. `
 ## Formatting
 
 - Code lines are at most 100 characters, including in tests. Refactor any line that is longer.
-- Don't hard-wrap prose in Markdown files. Write each paragraph or list item on one line.
+- Match the wrap style of the file you edit. `README.md` and existing `memory_bank/` files hard-wrap prose; leave that wrap in place. In a new Markdown file, write each paragraph or list item on one line. Do not reflow fenced code, tables, or command blocks.
 - Every file ends with exactly one newline. No line has trailing whitespace, and blank lines contain no whitespace.
 - Use single quotes for strings, unless the string contains a single quote.
 - Don't put parentheses around a tuple that fits on one line: `interfaces = VideoRecord, Media`, not `interfaces = (VideoRecord, Media)`.

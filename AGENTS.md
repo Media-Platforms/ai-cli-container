@@ -32,7 +32,8 @@ make update    # rebuilds with --no-cache
 make install   # builds and installs claude-container, codex-container, gemini-container to ~/.local/bin and support assets to ~/.local/share/ai-cli-container
 make test      # builds docker-socket-proxy/Dockerfile (python:3.12-slim with pytest, pytest-cov, pytest-asyncio) and runs test_docker_socket_proxy.py with --cov=docker_socket_proxy --cov-fail-under=100
 python3 -m pytest container-plugin/test_pdb_mcp_server.py   # Pdb MCP server unit tests
-bash -n ai-cli-container start-ai-cli                        # shell syntax check for launcher and entrypoint
+bash -n ai-cli-container                                     # shell syntax check for launcher
+bash -n start-ai-cli                                         # shell syntax check for entrypoint
 ```
 
 This repo currently has no `.github/workflows/` CI, no configured linter/formatter/type-checker, and no private package credentials required for builds.
@@ -43,7 +44,7 @@ Run the validation commands relevant to the changed layer before every commit:
 
 - `docker-socket-proxy/` — `make test`
 - `container-plugin/` — `python3 -m pytest container-plugin/test_pdb_mcp_server.py`
-- shell scripts (`ai-cli-container`, `start-ai-cli`) — `bash -n ai-cli-container start-ai-cli`
+- shell scripts (`ai-cli-container`, `start-ai-cli`) — `bash -n ai-cli-container` and `bash -n start-ai-cli`
 - `Dockerfile` — `make build`
 
 Coverage gate: `docker-socket-proxy/Dockerfile` (`make test`) enforces `--cov-fail-under=100` on `docker_socket_proxy.py`. There is no CI workflow or configured coverage gate for `container-plugin/pdb_mcp_server.py` or the Bash scripts.
