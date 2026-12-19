@@ -25,6 +25,8 @@ subagents, not skimmed manually during every task.
   validation is expected for each kind of change.
 - `agent-guidance.md`: Decision heuristics for coding agents working in this
   repo.
+- `codingStandards.md`: Core Tech Python style rules for code in
+  `docker-socket-proxy/` and `container-plugin/`.
 
 ## Fast Orientation
 
