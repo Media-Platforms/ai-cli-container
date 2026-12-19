@@ -7,6 +7,8 @@ A portable Docker-based development environment for running
 safely in YOLO mode. This container provides a consistent, isolated environment with all three
 CLIs, AWS and GitHub CLIs, and Docker tooling pre-installed.
 
+Agent guidance: [AGENTS.md](AGENTS.md). Persistent project context: [memory_bank/](memory_bank/).
+
 ## Features
 
 - **Claude Code CLI** - Latest version installed and ready to use
