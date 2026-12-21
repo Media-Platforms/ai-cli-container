@@ -26,7 +26,9 @@ the host and performs these steps:
    the command being launched is the Codex CLI itself.
 5. For Claude, select a backend (`AI_CLI_BACKEND`: `bedrock`, `gateway`, or
    `anthropic`, inferred from the environment when unset) and resolve the
-   gateway key from the environment or macOS Keychain.
+   gateway key from the environment or macOS Keychain. For Gemini, only an
+   explicit `AI_CLI_BACKEND=gateway` selects the gateway; it resolves the
+   same key with `resolve_gateway_key` and passes it as `GEMINI_API_KEY`.
 6. Build a set of bind mounts based on the current directory and which optional
    host config paths exist.
 7. If the current directory is a Docker Compose project, derive service names
@@ -51,6 +53,11 @@ The image entrypoint is `start-ai-cli`. It starts as root and:
 3. If present, locks down that real socket to mode `700`.
 4. Starts `docker-socket-proxy` in the background so unprivileged tooling can
    access Docker via the filtered socket at `/var/run/docker.sock`.
+   If the launcher set `AI_CLI_GEMINI_SETTINGS`, it also writes that JSON to
+   `/etc/gemini-cli/settings.json`, for any command. Gemini CLI reads that file
+   as system settings, which override the mounted `~/.gemini/settings.json`,
+   and ignores it unless root owns it and its directories. That is why the
+   file is written by the root entrypoint rather than mounted from the host.
 5. If the first CLI arg is a non-flag token, treats the command as an arbitrary
    process to exec as the `dev` user.
 6. Otherwise, launches `claude` as `dev` with `--plugin-dir

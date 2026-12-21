@@ -81,6 +81,21 @@ unset. Each case owns the full set of Anthropic environment variables it passes
 through, including clearing the ones that belong to the other backends, so a
 host environment configured for one backend cannot leak into another.
 
+For `gemini-container`, only an explicit `AI_CLI_BACKEND=gateway` selects the
+gateway; `bedrock`, `anthropic`, and unset leave Gemini CLI on its own Google
+authentication, so existing Gemini setups are unaffected. The gateway case uses
+the same `resolve_gateway_key` lookup as Claude and passes the key as
+`GEMINI_API_KEY`. It passes the base URL as `GOOGLE_GEMINI_BASE_URL`, taken from
+the host's `GOOGLE_GEMINI_BASE_URL` or else `ANTHROPIC_BASE_URL`. It clears
+`GOOGLE_CLOUD_PROJECT`/`GOOGLE_CLOUD_LOCATION`, and sends
+`AI_CLI_GEMINI_SETTINGS` to force the `gemini-api-key` auth type. Gemini CLI
+uses `GOOGLE_GEMINI_BASE_URL` only with that auth type, and a `selectedType`
+in the mounted user settings would otherwise take precedence over the
+environment. Gemini CLI's own `gateway` auth type is not used because version
+0.74.1 rejects it in non-interactive mode ("Invalid auth method selected.").
+The launcher initializes `GEMINI_API_KEY` to empty, so a host value is never
+passed through.
+
 Settings that must override the mounted `~/.claude/settings.json` travel to the
 container in `AI_CLI_CLAUDE_SETTINGS`, which `start-ai-cli` passes to
 `claude --settings`. That is how a host `apiKeyHelper` — normally a macOS
@@ -105,6 +120,8 @@ Edit this when changing:
 - arbitrary-command vs Claude-command dispatch
 - default model behavior
 - how launcher-chosen Claude settings are applied (`AI_CLI_CLAUDE_SETTINGS`)
+- how launcher-chosen Gemini settings are applied (`AI_CLI_GEMINI_SETTINGS`,
+  written as root to `/etc/gemini-cli/settings.json`)
 
 Do not move host-specific logic here. This script runs inside the container.
 

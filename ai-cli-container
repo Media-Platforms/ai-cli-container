@@ -66,6 +66,21 @@ lookup_macos_keychain_secret() {
   security find-generic-password -s "$service" -w 2>/dev/null
 }
 
+# Set AI_CLI_ANTHROPIC_API_KEY to the gateway's virtual key, taken from the
+# environment or else the macOS Keychain.  Claude Code and Gemini CLI both use
+# this key when they talk to the gateway.
+resolve_gateway_key() {
+  AI_CLI_ANTHROPIC_API_KEY="${AI_CLI_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}"
+  if [ -z "$AI_CLI_ANTHROPIC_API_KEY" ]; then
+    AI_CLI_ANTHROPIC_API_KEY="$(lookup_macos_keychain_secret AI_CLI_ANTHROPIC_API_KEY \
+      || lookup_macos_keychain_secret ai-gateway-virtual-key)" || {
+      echo "Error: AI_CLI_ANTHROPIC_API_KEY not found in environment or macOS Keychain" >&2
+      echo "  Store it with: security add-generic-password -s AI_CLI_ANTHROPIC_API_KEY -a \"\$USER\" -w '<key>'" >&2
+      exit 1
+    }
+  fi
+}
+
 discover_compose_host_aliases() {
   local service
 
@@ -98,9 +113,12 @@ mounted.
   <either> --container-help       Show launcher help
 
 Environment variables (passed through when set):
-  AI_CLI_BACKEND           Claude backend: bedrock, gateway, or anthropic
+  AI_CLI_BACKEND           Claude backend: bedrock, gateway, or anthropic;
+                           gateway also routes Gemini CLI through the gateway
   AI_CLI_ANTHROPIC_API_KEY Gateway API key (falls back to macOS Keychain)
   ANTHROPIC_BASE_URL       Gateway base URL
+  GOOGLE_GEMINI_BASE_URL   Gateway base URL for Gemini CLI (defaults to
+                           ANTHROPIC_BASE_URL)
   AI_CLI_AWS_PROFILE       AWS profile for the container (overrides AWS_PROFILE)
   AWS_PROFILE              AWS profile to use (fallback)
   AWS_REGION               AWS region for API calls
@@ -155,6 +173,11 @@ fi
 # when it is unset the backend is inferred so existing setups keep working.
 CLAUDE_SETTINGS_OVERRIDE=""
 ANTHROPIC_AUTH_TOKEN="${ANTHROPIC_AUTH_TOKEN:-}"
+# Gemini CLI reaches the gateway only when these are set below, so a
+# GEMINI_API_KEY exported on the host is never passed into the container.
+GEMINI_API_KEY=""
+GEMINI_GATEWAY_URL=""
+GEMINI_SETTINGS_OVERRIDE=""
 
 if [ "$TOOL_FLAVOR" = "claude" ]; then
   if [ -z "${AI_CLI_BACKEND:-}" ]; then
@@ -182,15 +205,7 @@ if [ "$TOOL_FLAVOR" = "claude" ]; then
       ;;
     gateway)
       CLAUDE_CODE_USE_BEDROCK=""
-      AI_CLI_ANTHROPIC_API_KEY="${AI_CLI_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}"
-      if [ -z "$AI_CLI_ANTHROPIC_API_KEY" ]; then
-        AI_CLI_ANTHROPIC_API_KEY="$(lookup_macos_keychain_secret AI_CLI_ANTHROPIC_API_KEY \
-          || lookup_macos_keychain_secret ai-gateway-virtual-key)" || {
-          echo "Error: AI_CLI_ANTHROPIC_API_KEY not found in environment or macOS Keychain" >&2
-          echo "  Store it with: security add-generic-password -s AI_CLI_ANTHROPIC_API_KEY -a \"\$USER\" -w '<key>'" >&2
-          exit 1
-        }
-      fi
+      resolve_gateway_key
       if [ -z "${ANTHROPIC_BASE_URL:-}" ] \
         && ! grep -q ANTHROPIC_BASE_URL "${HOME}/.claude/settings.json" 2>/dev/null; then
         echo "Warning: ANTHROPIC_BASE_URL is not set and ~/.claude/settings.json does not set it;" >&2
@@ -218,8 +233,45 @@ if [ "$TOOL_FLAVOR" = "claude" ]; then
       exit 1
       ;;
   esac
+elif [ "$TOOL_FLAVOR" = "gemini" ]; then
+  # Gemini CLI uses the gateway only when AI_CLI_BACKEND=gateway is set
+  # explicitly.  The other values are Claude backends, so Gemini CLI keeps
+  # its own Google authentication for them.
+  case "${AI_CLI_BACKEND:-}" in
+    gateway)
+      # LiteLLM serves its Gemini routes (/v1beta/models/...) from the same
+      # root URL as its Anthropic routes.
+      GEMINI_GATEWAY_URL="${GOOGLE_GEMINI_BASE_URL:-${ANTHROPIC_BASE_URL:-}}"
+      if [ -z "$GEMINI_GATEWAY_URL" ]; then
+        echo "Error: AI_CLI_BACKEND=gateway needs the gateway URL for Gemini CLI" >&2
+        echo "  Set GOOGLE_GEMINI_BASE_URL (or ANTHROPIC_BASE_URL) on the host" >&2
+        exit 1
+      fi
+      resolve_gateway_key
+      GEMINI_API_KEY="$AI_CLI_ANTHROPIC_API_KEY"
+      # Gemini CLI sends GOOGLE_GEMINI_BASE_URL requests only with the
+      # gemini-api-key auth type.  A selectedType in the mounted
+      # ~/.gemini/settings.json (such as oauth-personal after a Google
+      # sign-in) would otherwise take precedence over the environment.
+      # start-ai-cli writes this as a system settings file, which overrides
+      # the user settings.
+      GEMINI_SETTINGS_OVERRIDE='{"security": {"auth": {"selectedType": "gemini-api-key"}}}'
+      # These configure Vertex AI, which the gateway replaces.
+      GOOGLE_CLOUD_PROJECT=""
+      GOOGLE_CLOUD_LOCATION=""
+      ;;
+    ""|bedrock|anthropic)
+      ;;
+    *)
+      echo "Error: unknown AI_CLI_BACKEND '$AI_CLI_BACKEND'" >&2
+      echo "  Expected one of: bedrock, gateway, anthropic" >&2
+      exit 1
+      ;;
+  esac
+  # Gemini CLI receives the key as GEMINI_API_KEY.
+  AI_CLI_ANTHROPIC_API_KEY=""
 else
-  # A gateway key is only meaningful to Claude Code.
+  # A gateway key is only meaningful to Claude Code and Gemini CLI.
   AI_CLI_ANTHROPIC_API_KEY=""
 fi
 
@@ -290,7 +342,7 @@ fi
 # values read from the Keychain above are not exported yet.
 GITHUB_TOKEN="${AI_CLI_GITHUB_TOKEN:-}"
 export ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN \
-  AI_CLI_ANTHROPIC_API_KEY GITHUB_TOKEN OPENAI_API_KEY
+  AI_CLI_ANTHROPIC_API_KEY GEMINI_API_KEY GITHUB_TOKEN OPENAI_API_KEY
 
 # Run the dev container
 # Codex subagents execute tool calls via bubblewrap, which requires
@@ -315,6 +367,9 @@ docker run --rm -it \
   ${CLAUDE_CODE_ATTRIBUTION_HEADER:+-e "CLAUDE_CODE_ATTRIBUTION_HEADER=${CLAUDE_CODE_ATTRIBUTION_HEADER}"} \
   ${CLAUDE_SETTINGS_OVERRIDE:+-e "AI_CLI_CLAUDE_SETTINGS=${CLAUDE_SETTINGS_OVERRIDE}"} \
   ${GITHUB_TOKEN:+-e GITHUB_TOKEN} \
+  ${GEMINI_API_KEY:+-e GEMINI_API_KEY} \
+  ${GEMINI_GATEWAY_URL:+-e "GOOGLE_GEMINI_BASE_URL=${GEMINI_GATEWAY_URL}"} \
+  ${GEMINI_SETTINGS_OVERRIDE:+-e "AI_CLI_GEMINI_SETTINGS=${GEMINI_SETTINGS_OVERRIDE}"} \
   ${GOOGLE_CLOUD_PROJECT:+-e "GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT}"} \
   ${GOOGLE_CLOUD_LOCATION:+-e "GOOGLE_CLOUD_LOCATION=${GOOGLE_CLOUD_LOCATION}"} \
   ${OPENAI_API_KEY:+-e OPENAI_API_KEY} \
