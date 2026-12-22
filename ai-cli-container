@@ -116,7 +116,7 @@ mounted.
 
 Environment variables (passed through when set):
   AI_CLI_BACKEND           Claude backend: bedrock, gateway, or anthropic;
-                           gateway also routes Gemini CLI through the gateway
+                           gateway also applies to Gemini CLI and Pi
   AI_CLI_GATEWAY_URL       Gateway root URL for every tool in gateway mode
   AI_CLI_GATEWAY_API_KEY   Gateway API key (falls back to AI_CLI_ANTHROPIC_API_KEY,
                            ANTHROPIC_API_KEY, then macOS Keychain)
@@ -194,6 +194,12 @@ AI_CLI_GATEWAY_URL="${AI_CLI_GATEWAY_URL%/}"
 GEMINI_API_KEY=""
 GEMINI_GATEWAY_URL=""
 GEMINI_SETTINGS_OVERRIDE=""
+# A gateway case sets CONTAINER_GATEWAY_KEY when its tool reads the key as
+# AI_CLI_GATEWAY_API_KEY, which is what is passed into the container.  A key
+# exported on the host therefore reaches a container only through a gateway
+# case.  Pi also receives the gateway URL, as AI_CLI_GATEWAY_URL.
+CONTAINER_GATEWAY_KEY=""
+PI_GATEWAY_URL=""
 
 if [ "$TOOL_FLAVOR" = "claude" ]; then
   if [ -z "${AI_CLI_BACKEND:-}" ]; then
@@ -213,7 +219,6 @@ if [ "$TOOL_FLAVOR" = "claude" ]; then
       ANTHROPIC_BASE_URL=""
       ANTHROPIC_API_KEY=""
       ANTHROPIC_AUTH_TOKEN=""
-      AI_CLI_GATEWAY_API_KEY=""
       CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=""
       # An apiKeyHelper in the mounted ~/.claude/settings.json is typically a
       # macOS "security" call that cannot run in the container.  Bedrock uses
@@ -223,6 +228,7 @@ if [ "$TOOL_FLAVOR" = "claude" ]; then
     gateway)
       CLAUDE_CODE_USE_BEDROCK=""
       resolve_gateway_key
+      CONTAINER_GATEWAY_KEY="$AI_CLI_GATEWAY_API_KEY"
       # An ANTHROPIC_BASE_URL in the env block of ~/.claude/settings.json
       # takes precedence over this one, because Claude Code applies that
       # block over its process environment.
@@ -245,7 +251,6 @@ if [ "$TOOL_FLAVOR" = "claude" ]; then
       ;;
     anthropic)
       CLAUDE_CODE_USE_BEDROCK=""
-      AI_CLI_GATEWAY_API_KEY=""
       CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=""
       ;;
     *)
@@ -292,14 +297,40 @@ elif [ "$TOOL_FLAVOR" = "gemini" ]; then
       exit 1
       ;;
   esac
+elif [ "$TOOL_FLAVOR" = "pi" ]; then
+  # As for Gemini CLI, only an explicit AI_CLI_BACKEND=gateway selects the
+  # gateway.  Pi has no base URL variable of its own, so the URL comes only
+  # from AI_CLI_GATEWAY_URL.  start-ai-cli then loads the ai-cli-gateway
+  # extension, which adds a "gateway" provider from the URL and the key.
+  case "${AI_CLI_BACKEND:-}" in
+    gateway)
+      if [ -z "$AI_CLI_GATEWAY_URL" ]; then
+        echo "Warning: AI_CLI_BACKEND=gateway, but AI_CLI_GATEWAY_URL is not set;" >&2
+        echo "  Pi will offer only the providers it is already configured for" >&2
+      else
+        resolve_gateway_key
+        CONTAINER_GATEWAY_KEY="$AI_CLI_GATEWAY_API_KEY"
+        PI_GATEWAY_URL="$AI_CLI_GATEWAY_URL"
+      fi
+      ;;
+    ""|bedrock|anthropic)
+      ;;
+    *)
+      echo "Error: unknown AI_CLI_BACKEND '$AI_CLI_BACKEND'" >&2
+      echo "  Expected one of: bedrock, gateway, anthropic" >&2
+      exit 1
+      ;;
+  esac
 fi
 
-# Anthropic credentials, the Anthropic base URL, and the gateway key in the
-# form Claude Code reads it are only meaningful to Claude Code, so Codex and
-# Gemini containers never receive them.  Gemini CLI gets the gateway key as
-# GEMINI_API_KEY instead.
+# The gateway key reaches a container only where a gateway case above chose
+# to send it as AI_CLI_GATEWAY_API_KEY.  Gemini CLI gets it as GEMINI_API_KEY
+# instead.
+AI_CLI_GATEWAY_API_KEY="$CONTAINER_GATEWAY_KEY"
+
+# Anthropic credentials and the Anthropic base URL are only meaningful to
+# Claude Code, so other containers never receive them.
 if [ "$TOOL_FLAVOR" != "claude" ]; then
-  AI_CLI_GATEWAY_API_KEY=""
   ANTHROPIC_API_KEY=""
   ANTHROPIC_AUTH_TOKEN=""
   ANTHROPIC_BASE_URL=""
@@ -402,6 +433,7 @@ docker run --rm -it \
   ${GITHUB_TOKEN:+-e GITHUB_TOKEN} \
   ${GEMINI_API_KEY:+-e GEMINI_API_KEY} \
   ${GEMINI_GATEWAY_URL:+-e "GOOGLE_GEMINI_BASE_URL=${GEMINI_GATEWAY_URL}"} \
+  ${PI_GATEWAY_URL:+-e "AI_CLI_GATEWAY_URL=${PI_GATEWAY_URL}"} \
   ${GEMINI_SETTINGS_OVERRIDE:+-e "AI_CLI_GEMINI_SETTINGS=${GEMINI_SETTINGS_OVERRIDE}"} \
   ${GOOGLE_CLOUD_PROJECT:+-e "GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT}"} \
   ${GOOGLE_CLOUD_LOCATION:+-e "GOOGLE_CLOUD_LOCATION=${GOOGLE_CLOUD_LOCATION}"} \

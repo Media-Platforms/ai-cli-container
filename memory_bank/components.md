@@ -107,11 +107,28 @@ in the mounted user settings would otherwise take precedence over the
 environment. Gemini CLI's own `gateway` auth type is not used because version
 0.74.1 rejects it in non-interactive mode ("Invalid auth method selected.").
 The launcher initializes `GEMINI_API_KEY` to empty, so a host value is never
-passed through. After the flavor branches it also clears `ANTHROPIC_API_KEY`,
-`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, and `AI_CLI_GATEWAY_API_KEY` for
-Codex and Gemini, so Anthropic credentials reach only Claude containers.
-`AI_CLI_ANTHROPIC_API_KEY` is only read as an input and is never passed into a
-container.
+passed through.
+
+For `pi-container`, the gateway case follows Gemini's rules: only an explicit
+`AI_CLI_BACKEND=gateway` selects it, and it warns rather than exits when
+`AI_CLI_GATEWAY_URL` is unset. Pi has no base URL variable of its own, so the
+shared URL is the only source. The launcher passes the URL as
+`AI_CLI_GATEWAY_URL` and the key as `AI_CLI_GATEWAY_API_KEY`, and
+`start-ai-cli` then loads `container-plugin/pi-extensions/ai-cli-gateway.ts`,
+which adds a separate `gateway` provider. The extension must not point Pi's
+built-in providers at the gateway: Pi prefers a key stored in
+`~/.pi/agent/auth.json` over a provider's configured key, so it would send
+those stored keys to the gateway.
+
+The gateway key reaches a container only when a gateway case sets
+`CONTAINER_GATEWAY_KEY`, which the launcher then passes as
+`AI_CLI_GATEWAY_API_KEY`; Claude's and Pi's gateway cases do this, and
+Gemini's passes the key as `GEMINI_API_KEY` instead. A key exported on the
+host is therefore never passed through by default. After the flavor branches
+the launcher also clears `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, and
+`ANTHROPIC_BASE_URL` for every flavor except Claude, so Anthropic credentials
+reach only Claude containers. `AI_CLI_ANTHROPIC_API_KEY` is only read as an
+input and is never passed into a container.
 
 Settings that must override the mounted `~/.claude/settings.json` travel to the
 container in `AI_CLI_CLAUDE_SETTINGS`, which `start-ai-cli` passes to
@@ -141,6 +158,9 @@ Edit this when changing:
   written as root to `/etc/gemini-cli/settings.json`)
 - how the memory-bank rule reaches Pi (`pi-memory-bank-instruction.md` passed
   with `--append-system-prompt`)
+- when Pi loads the gateway extension (`-e` with
+  `pi-extensions/ai-cli-gateway.ts`, only when `AI_CLI_GATEWAY_URL` and
+  `AI_CLI_GATEWAY_API_KEY` are both set)
 
 Do not move host-specific logic here. This script runs inside the container.
 
@@ -217,6 +237,20 @@ version has Pi read the memory bank itself instead of delegating to
 `memory-bank-analyzer`. `start-ai-cli` passes it to `pi` with
 `--append-system-prompt`. Keep its rule in step with
 `memory-bank-instruction.md`.
+
+### `pi-extensions/ai-cli-gateway.ts`
+
+Pi extension, loaded with `-e` by `start-ai-cli` in gateway mode. It reads
+`AI_CLI_GATEWAY_URL` and `AI_CLI_GATEWAY_API_KEY`, lists the gateway's models
+from `/v1/models`, and registers them under a `gateway` provider. A model that
+Pi's built-in Anthropic, OpenAI, or Google catalog also lists gets that
+catalog's entry with its `baseUrl` changed to LiteLLM's route for that API
+(root, `/v1`, or `/v1beta`); any other model uses Chat Completions with Pi's
+default details. The catalog comes from `getBuiltinModels` in
+`@earendil-works/pi-ai/providers/all`, which Pi's extension documentation does
+not cover, so the extension falls back to Chat Completions if that import
+fails. The Dockerfile installs Pi at `@latest`, so check this import when Pi
+changes.
 
 ### `agents/python-test-debugger.md`
 

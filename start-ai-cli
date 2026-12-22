@@ -46,12 +46,24 @@ if [ $# -gt 0 ]; then
       fi
       ;;
     pi)
-      # Pi has no subagents, so it gets a version of the memory-bank rule
-      # that has it read the memory bank itself.  Only an agent launch gets
-      # it, not subcommands such as "pi install" or "pi auth".
-      PI_INSTRUCTION=/home/dev/container-plugin/pi-memory-bank-instruction.md
-      if [ -f "$PI_INSTRUCTION" ] && { [ $# -eq 1 ] || [ "${2:0:1}" = "-" ]; }; then
-        set -- pi --append-system-prompt "$PI_INSTRUCTION" "${@:2}"
+      # These arguments are added only to an agent launch, not to
+      # subcommands such as "pi install" or "pi auth".
+      if [ $# -eq 1 ] || [ "${2:0:1}" = "-" ]; then
+        PI_ARGS=()
+        # Pi has no subagents, so it gets a version of the memory-bank rule
+        # that has it read the memory bank itself.
+        PI_INSTRUCTION=/home/dev/container-plugin/pi-memory-bank-instruction.md
+        if [ -f "$PI_INSTRUCTION" ]; then
+          PI_ARGS+=(--append-system-prompt "$PI_INSTRUCTION")
+        fi
+        # In gateway mode the launcher sets both variables, and this
+        # extension adds a "gateway" provider from them.
+        PI_GATEWAY_EXTENSION=/home/dev/container-plugin/pi-extensions/ai-cli-gateway.ts
+        if [ -n "${AI_CLI_GATEWAY_URL:-}" ] && [ -n "${AI_CLI_GATEWAY_API_KEY:-}" ] \
+          && [ -f "$PI_GATEWAY_EXTENSION" ]; then
+          PI_ARGS+=(-e "$PI_GATEWAY_EXTENSION")
+        fi
+        set -- pi "${PI_ARGS[@]}" "${@:2}"
       fi
       ;;
   esac

@@ -105,8 +105,9 @@ When `AI_CLI_BACKEND` is unset the launcher infers the backend: Bedrock if
 `ANTHROPIC_BASE_URL`, `AI_CLI_GATEWAY_API_KEY`, or `AI_CLI_ANTHROPIC_API_KEY`
 is set, otherwise the Anthropic API.
 
-`gemini-container` also accepts `AI_CLI_BACKEND=gateway`; see
-[Using the gateway with Gemini CLI](#using-the-gateway-with-gemini-cli).
+`gemini-container` and `pi-container` also accept `AI_CLI_BACKEND=gateway`; see
+[Using the gateway with Gemini CLI](#using-the-gateway-with-gemini-cli) and
+[Using the gateway with Pi](#using-the-gateway-with-pi).
 
 ### Configuring a LiteLLM gateway
 
@@ -114,8 +115,9 @@ A LiteLLM gateway for Claude Code must expose Anthropic-compatible endpoints,
 including `POST /v1/messages`. The container uses a virtual key from the host
 and never requires a key to be written into the image or copied into a project.
 
-Every launcher that supports the gateway (currently `claude-container` and
-`gemini-container`) uses the same virtual key and the same gateway URL. To
+Every launcher that supports the gateway (currently `claude-container`,
+`gemini-container`, and `pi-container`) uses the same virtual key and the same
+gateway URL. To
 configure the URL once for all of them, export these in your shell profile:
 
 ```bash
@@ -125,9 +127,10 @@ export AI_CLI_GATEWAY_URL="https://litellm.example.com"
 
 `AI_CLI_GATEWAY_URL` is the gateway's root URL, without `/v1`. The launcher
 passes it to each tool in the form that tool reads: as `ANTHROPIC_BASE_URL` for
-Claude Code and as `GOOGLE_GEMINI_BASE_URL` for Gemini CLI. If you set a tool's
-own variable on the host, that value takes precedence over
-`AI_CLI_GATEWAY_URL`. An `ANTHROPIC_BASE_URL` in the `env` block of
+Claude Code, as `GOOGLE_GEMINI_BASE_URL` for Gemini CLI, and as
+`AI_CLI_GATEWAY_URL` for the extension that adds the gateway to Pi. If you set
+Claude Code's or Gemini CLI's own variable on the host, that value takes
+precedence over `AI_CLI_GATEWAY_URL`. An `ANTHROPIC_BASE_URL` in the `env` block of
 `~/.claude/settings.json` also takes precedence, because Claude Code applies
 that block over the container's environment.
 
@@ -326,11 +329,56 @@ Gemini CLI refuses to run non-interactively in a folder that is not listed in
 `~/.gemini/trustedFolders.json`; `--skip-trust` trusts the current folder for
 that one run.
 
+### Using the gateway with Pi
+
+`AI_CLI_BACKEND=gateway pi-container` adds a `gateway` provider to Pi for the
+LiteLLM gateway at `AI_CLI_GATEWAY_URL`, using the same virtual key as the other
+launchers. As with `gemini-container`, only an explicit `AI_CLI_BACKEND=gateway`
+selects it:
+
+```bash
+export AI_CLI_GATEWAY_URL="https://litellm.example.com"
+AI_CLI_BACKEND=gateway pi-container --model gateway/claude-opus-5-5
+```
+
+In gateway mode the launcher passes `AI_CLI_GATEWAY_URL` and the key, as
+`AI_CLI_GATEWAY_API_KEY`, into the container, and `start-ai-cli` loads the Pi
+extension `container-plugin/pi-extensions/ai-cli-gateway.ts`. When Pi starts,
+the extension:
+
+- **Lists models:** asks the gateway for its models at `/v1/models`. Pi offers
+  each one as `gateway/<model ID>`, so `/model` and `--model` work as they do
+  for other providers.
+- **Uses Pi's model details:** for a model that Pi's built-in Anthropic,
+  OpenAI, or Google catalog also lists, including names with a provider prefix
+  such as `anthropic/claude-opus-5-5`, it uses Pi's details, such as the
+  context window and thinking levels, and that provider's API through
+  LiteLLM's route for it: `/v1/messages`, `/v1/responses`, or
+  `/v1beta/models/...`. Any other model uses `/v1/chat/completions` with Pi's
+  default details: a 128K context window and no thinking levels.
+- **Leaves Pi's own providers unchanged:** Pi prefers a key stored in
+  `~/.pi/agent/auth.json` over a provider's configured key. Pointing the
+  built-in `anthropic` or `openai` provider at the gateway would therefore
+  send any key you stored for them to the gateway, so the extension adds a
+  separate provider instead.
+
+If the gateway cannot be reached or rejects the key, the extension prints an
+error and Pi starts without the `gateway` provider. If `AI_CLI_GATEWAY_URL` is
+not set, the launcher prints a warning and Pi starts with only the providers it
+is already configured for. Pi's model details come from its own catalog
+reader, which Pi's extension documentation does not cover; if a Pi release
+removes it, every gateway model uses `/v1/chat/completions`.
+
+If you save a `gateway/...` model as Pi's default (`/model`, then `Ctrl+S`),
+the default is stored in `~/.pi/agent/settings.json`, which Pi on your host
+also reads. The `gateway` provider exists only in the container, so on the host
+choose another model.
+
 ### Environment Variables
 
 The launcher script passes through these environment variables from your host if set:
 
-- **`AI_CLI_BACKEND`** - Which backend Claude Code uses: `bedrock`, `gateway`, or `anthropic`. `gateway` also routes `gemini-container` through the gateway
+- **`AI_CLI_BACKEND`** - Which backend Claude Code uses: `bedrock`, `gateway`, or `anthropic`. `gateway` also routes `gemini-container` and `pi-container` through the gateway
 - **`AI_CLI_GATEWAY_URL`** - Root URL of the LiteLLM gateway, used by every launcher in gateway mode (overridden per tool by `ANTHROPIC_BASE_URL` and `GOOGLE_GEMINI_BASE_URL`)
 - **`AI_CLI_GATEWAY_API_KEY`** - Gateway virtual key, used by every launcher in gateway mode (falls back to `AI_CLI_ANTHROPIC_API_KEY`, `ANTHROPIC_API_KEY`, then the macOS Keychain)
 - **`AI_CLI_ANTHROPIC_API_KEY`** - Older name for `AI_CLI_GATEWAY_API_KEY`, still read
@@ -589,6 +637,12 @@ or in the container, are available to Pi in the container. A credential or
 `apiKey` in `~/.pi/agent/auth.json` or `~/.pi/agent/models.json` that runs a
 command with a leading `!`, such as a macOS `security` command, cannot run in
 the Linux container. Use `/login` inside the container for those providers.
+
+With `AI_CLI_BACKEND=gateway`, Pi also offers the LiteLLM gateway's models as
+`gateway/<model ID>`; see [Using the gateway with Pi](#using-the-gateway-with-pi).
+If no `gateway/` models appear, look for an `ai-cli-gateway:` error when Pi
+starts, and check which key the launcher picked up, as described in
+[Claude Code not reaching the gateway](#claude-code-not-reaching-the-gateway).
 
 ### Claude Code not authenticating
 

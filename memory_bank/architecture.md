@@ -30,7 +30,9 @@ the host and performs these steps:
    explicit `AI_CLI_BACKEND=gateway` selects the gateway; it resolves the
    same key with `resolve_gateway_key` and passes it as `GEMINI_API_KEY`.
    Both take the gateway URL from `AI_CLI_GATEWAY_URL` unless the tool's own
-   base URL variable is set on the host.
+   base URL variable is set on the host. Pi follows Gemini's rules and
+   receives the URL and key as `AI_CLI_GATEWAY_URL` and
+   `AI_CLI_GATEWAY_API_KEY` for its gateway extension.
 6. Build a set of bind mounts based on the current directory and which optional
    host config paths exist.
 7. If the current directory is a Docker Compose project, derive service names
@@ -64,7 +66,9 @@ The image entrypoint is `start-ai-cli`. It starts as root and:
    process to exec as the `dev` user. For a `pi` command that starts an agent
    session (no further arguments, or a flag next), it first inserts
    `--append-system-prompt` with `container-plugin/pi-memory-bank-instruction.md`,
-   because Pi has no subagents to run `memory-bank-analyzer`. Pi subcommands
+   because Pi has no subagents to run `memory-bank-analyzer`. When
+   `AI_CLI_GATEWAY_URL` and `AI_CLI_GATEWAY_API_KEY` are set, it also adds
+   `-e container-plugin/pi-extensions/ai-cli-gateway.ts`. Pi subcommands
    such as `pi install` are left unchanged.
 6. Otherwise, launches `claude` as `dev` with `--plugin-dir
    /home/dev/container-plugin` and `--dangerously-skip-permissions`, plus
