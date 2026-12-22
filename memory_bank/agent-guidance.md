@@ -50,8 +50,8 @@ environment allows.
 
 ## Known Non-Obvious Behaviors
 
-- `codex-container` and `gemini-container` are not separate scripts; behavior is
-  selected by basename.
+- `codex-container`, `gemini-container`, and `pi-container` are not separate
+  scripts; behavior is selected by basename.
 - `codex-container` injects `codex --yolo` only when the command looks like a
   normal Codex CLI launch, not when running an arbitrary command such as `bash`.
 - `start-ai-cli` only wraps Claude when the first arg is empty or starts with
@@ -89,4 +89,6 @@ Common failure modes:
 - documenting behavior that the code does not actually implement
 - patching around a symptom in `start-ai-cli` when the real issue is in the host
   launcher
-- forgetting that the repo supports three tool flavors, not just Claude
+- forgetting that the repo supports four tool flavors, not just Claude. The
+  launcher's mount block ends in an `else` branch for Claude, so a new flavor
+  needs its own branch there or it receives Claude's config mounts.

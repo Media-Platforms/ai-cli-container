@@ -2,23 +2,25 @@
 
 A portable Docker-based development environment for running
 [Claude Code](https://claude.ai/claude-code),
-[Codex](https://chatgpt.com/codex/), or
-[Gemini](https://geminicli.com)
-safely in YOLO mode. This container provides a consistent, isolated environment with all three
-CLIs, AWS and GitHub CLIs, and Docker tooling pre-installed.
+[Codex](https://chatgpt.com/codex/),
+[Gemini](https://geminicli.com), or
+[Pi](https://pi.dev)
+safely in YOLO mode. This container provides a consistent, isolated environment with all four
+coding agents, AWS and GitHub CLIs, and Docker tooling pre-installed.
 
 ## Features
 
 - **Claude Code CLI** - Latest version installed and ready to use
 - **OpenAI Codex CLI** - Run `codex-container` to use Codex instead
 - **Google Gemini CLI** - Run `gemini-container` to use Gemini instead
+- **Pi coding agent** - Run `pi-container` to use Pi instead
 - **AWS CLI v2** - For AWS Bedrock integration and other AWS operations
 - **Docker + Docker Compose** - Filtered Docker access via socket proxy
 - **GitHub CLI (`gh`)** - Create pull requests, manage issues, and interact with GitHub
 - **Python 3 + MCP** - Python debugging support with pre-configured Pdb MCP server
 - **Non-root execution** - Runs as unprivileged `dev` user for security
 - **Volume mounting** - Seamlessly access your host repositories
-- **Configuration persistence** - Your Claude, Codex, Gemini, and AWS configs are mounted from host
+- **Configuration persistence** - Your Claude, Codex, Gemini, Pi, and AWS configs are mounted from host
 
 ## Prerequisites
 
@@ -29,7 +31,7 @@ CLIs, AWS and GitHub CLIs, and Docker tooling pre-installed.
 
 ## Quick Start
 
-Clone or download this repo, `cd` into it, and run `make install`. This installs `claude-container`, `codex-container`, and `gemini-container` into `~/.local/bin` as hard links to the same script, and installs launcher support assets under `~/.local/share/ai-cli-container/`. If `~/.local/bin` is not already on your `PATH`, the install step prints a reminder.
+Clone or download this repo, `cd` into it, and run `make install`. This installs `claude-container`, `codex-container`, `gemini-container`, and `pi-container` into `~/.local/bin` as hard links to the same script, and installs launcher support assets under `~/.local/share/ai-cli-container/`. If `~/.local/bin` is not already on your `PATH`, the install step prints a reminder.
 
 ## Usage
 
@@ -48,9 +50,16 @@ codex-container
 # Launch Gemini CLI instead (--yolo is added automatically)
 gemini-container
 
+# Launch Pi instead (Pi does not ask before running tools, so no flag is needed)
+pi-container
+
 # Pass CLI flags straight through to the selected tool
 codex-container --help
 gemini-container --help
+pi-container --help
+
+# Run a Pi subcommand, such as installing a Pi package
+pi-container pi install <source>
 
 # Resume a Codex session
 codex-container resume
@@ -73,6 +82,7 @@ The launcher script mounts your config and auth token directories, so for Claude
 just SSO before starting the container.
 
 For Codex, the script will export `OPENAI_API_KEY` from your environment, or from your macOS Keychain.
+For Pi, log in with `/login` inside Pi. Pi stores the credential in `~/.pi/agent/auth.json`, which is mounted, so the login is shared with Pi on your host.
 For GitHub CLI workflows, it will export `AI_CLI_GITHUB_TOKEN` from your environment, or from your macOS Keychain, as `GITHUB_TOKEN` inside the container.
 
 ### Choosing a Claude backend
@@ -370,6 +380,7 @@ The launcher script automatically mounts:
 | `~/.codex` | `/home/dev/.codex` | Codex CLI settings when using `codex-container` |
 | `~/.gemini` | `/home/dev/.gemini` | Gemini CLI settings when using `gemini-container` |
 | `~/.config/gcloud` | `/home/dev/.config/gcloud` | Google Cloud auth/config when using `gemini-container` |
+| `~/.pi` | `/home/dev/.pi` | Pi settings, stored credentials, and sessions when using `pi-container` |
 | `~/.config/gh` | `/home/dev/.config/gh` | GitHub CLI auth tokens |
 | `/var/run/docker.sock` | `/var/run/docker-real.sock` | Docker daemon (behind proxy) |
 
@@ -571,6 +582,14 @@ codex-container
 
 With `AI_CLI_BACKEND=gateway`, Gemini CLI uses the LiteLLM gateway instead of Google authentication; see [Using the gateway with Gemini CLI](#using-the-gateway-with-gemini-cli). If gateway requests are rejected, check which key the launcher picked up, as described in [Claude Code not reaching the gateway](#claude-code-not-reaching-the-gateway): both tools use the same key.
 
+### Pi not authenticating
+
+`pi-container` mounts `~/.pi`, so credentials stored with `/login`, on the host
+or in the container, are available to Pi in the container. A credential or
+`apiKey` in `~/.pi/agent/auth.json` or `~/.pi/agent/models.json` that runs a
+command with a leading `!`, such as a macOS `security` command, cannot run in
+the Linux container. Use `/login` inside the container for those providers.
+
 ### Claude Code not authenticating
 
 Run Claude Code once on your host to set up authentication, or manually place your API key in `~/.claude.json`:
@@ -643,7 +662,7 @@ Extracts project context from `memory_bank/` or `memory-bank/` files (or both, i
 
 This ensures implementations follow your project's established patterns and standards.
 
-**Claude** uses this as a subagent loaded via `--plugin-dir`. **Gemini** gets an equivalent subagent installed at container startup to `~/.gemini/agents/` (Markdown). For **Codex**, the launcher generates a temporary `AGENTS.override.md` that merges any existing host global instructions with the injected memory-bank rule, and stages a temporary `agents/` directory containing a bundled `memory-bank-analyzer.toml` fallback tuned for fast completion (`model_reasoning_effort = "low"`, `sandbox_mode = "danger-full-access"`, capped output) to work around known Codex subagent stall-detection bugs ([openai/codex#16900](https://github.com/openai/codex/issues/16900)).
+**Claude** uses this as a subagent loaded via `--plugin-dir`. **Gemini** gets an equivalent subagent installed at container startup to `~/.gemini/agents/` (Markdown). For **Codex**, the launcher generates a temporary `AGENTS.override.md` that merges any existing host global instructions with the injected memory-bank rule, and stages a temporary `agents/` directory containing a bundled `memory-bank-analyzer.toml` fallback tuned for fast completion (`model_reasoning_effort = "low"`, `sandbox_mode = "danger-full-access"`, capped output) to work around known Codex subagent stall-detection bugs ([openai/codex#16900](https://github.com/openai/codex/issues/16900)). **Pi** has no subagents, so `start-ai-cli` passes it `container-plugin/pi-memory-bank-instruction.md` with `--append-system-prompt`. That version of the rule has Pi read the memory bank itself. It is added only when Pi starts an agent session, not for subcommands such as `pi install`.
 
 ### Included MCP Servers
 

@@ -29,10 +29,10 @@ subagents, not skimmed manually during every task.
 ## Fast Orientation
 
 This repo builds a Docker image that provides an isolated coding environment for
-Claude Code, Codex, and Gemini. The root launcher script chooses which tool to
-run based on the executable name (`claude-container`, `codex-container`,
-`gemini-container`), mounts host configuration into the container, and exposes
-Docker through a filtered Unix socket proxy.
+Claude Code, Codex, Gemini, and Pi. The root launcher script chooses which tool
+to run based on the executable name (`claude-container`, `codex-container`,
+`gemini-container`, `pi-container`), mounts host configuration into the
+container, and exposes Docker through a filtered Unix socket proxy.
 
 The codebase is small but the behavior is security-sensitive. Most changes fall
 into one of these buckets:

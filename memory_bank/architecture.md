@@ -61,7 +61,11 @@ The image entrypoint is `start-ai-cli`. It starts as root and:
    and ignores it unless root owns it and its directories. That is why the
    file is written by the root entrypoint rather than mounted from the host.
 5. If the first CLI arg is a non-flag token, treats the command as an arbitrary
-   process to exec as the `dev` user.
+   process to exec as the `dev` user. For a `pi` command that starts an agent
+   session (no further arguments, or a flag next), it first inserts
+   `--append-system-prompt` with `container-plugin/pi-memory-bank-instruction.md`,
+   because Pi has no subagents to run `memory-bank-analyzer`. Pi subcommands
+   such as `pi install` are left unchanged.
 6. Otherwise, launches `claude` as `dev` with `--plugin-dir
    /home/dev/container-plugin` and `--dangerously-skip-permissions`, plus
    `--settings "$AI_CLI_CLAUDE_SETTINGS"` when the launcher chose settings that
@@ -103,7 +107,7 @@ Owns host concerns:
 - runtime environment pass-through
 - host config mounting
 - current directory and parent-directory access policy
-- flavor-specific setup for Claude/Codex/Gemini
+- flavor-specific setup for Claude/Codex/Gemini/Pi
 
 ### `start-ai-cli`
 

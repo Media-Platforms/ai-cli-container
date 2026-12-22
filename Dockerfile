@@ -49,8 +49,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # installed because root uses it to drop privileges to dev,
 # both in the build steps below and in start-ai-cli.
 RUN useradd -ms /bin/bash dev && \
-  mkdir -p /home/dev/.codex /home/dev/.config/gcloud /home/dev/.gemini /home/dev/.local/bin && \
-  chown -R dev:dev /home/dev/.codex /home/dev/.config /home/dev/.gemini /home/dev/.local
+  mkdir -p /home/dev/.codex /home/dev/.config/gcloud /home/dev/.gemini /home/dev/.pi /home/dev/.local/bin && \
+  chown -R dev:dev /home/dev/.codex /home/dev/.config /home/dev/.gemini /home/dev/.pi /home/dev/.local
 
 # Copy AWS CLI from builder stage
 COPY --from=aws-builder /usr/local/aws-cli /usr/local/aws-cli
@@ -66,6 +66,10 @@ RUN npm install -g @openai/codex
 
 # Install Google Gemini CLI
 RUN npm install -g @google/gemini-cli@latest
+
+# Install the Pi coding agent.  Its install instructions skip package
+# install scripts, which it does not need.
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@latest
 
 # Install MCP Python package for pdb_mcp_server (separate layer for caching)
 RUN sudo --preserve-env=PATH,PIP_BREAK_SYSTEM_PACKAGES -u dev -H env HOME=/home/dev \

@@ -109,6 +109,7 @@ mounted.
   claude-container --model opus   Pass flags to Claude Code
   codex-container                 Launch Codex CLI (--yolo added automatically)
   gemini-container                Launch Gemini CLI (--yolo added automatically)
+  pi-container                    Launch Pi
   <either> bash                   Run an arbitrary command in the container
   <either> aws s3 ls              Use container tools directly
   <either> --container-help       Show launcher help
@@ -168,6 +169,12 @@ elif [[ "$SELF" == "gemini-container" ]]; then
   TOOL_FLAVOR="gemini"
   if [ $# -eq 0 ] || [[ "${1:0:1}" == "-" ]]; then
     set -- gemini --yolo "$@"
+  fi
+elif [[ "$SELF" == "pi-container" ]]; then
+  # Pi runs tools without asking first, so it needs no --yolo equivalent.
+  TOOL_FLAVOR="pi"
+  if [ $# -eq 0 ] || [[ "${1:0:1}" == "-" ]]; then
+    set -- pi "$@"
   fi
 fi
 
@@ -346,6 +353,9 @@ if [ "$TOOL_FLAVOR" = "codex" ]; then
 elif [ "$TOOL_FLAVOR" = "gemini" ]; then
   [ -d "${HOME}/.gemini" ] && VOLUMES+=(-v "${HOME}/.gemini:/home/dev/.gemini:rw")
   [ -d "${HOME}/.config/gcloud" ] && VOLUMES+=(-v "${HOME}/.config/gcloud:/home/dev/.config/gcloud:rw")
+elif [ "$TOOL_FLAVOR" = "pi" ]; then
+  # ~/.pi/agent holds Pi's settings, stored credentials, and sessions.
+  [ -d "${HOME}/.pi" ] && VOLUMES+=(-v "${HOME}/.pi:/home/dev/.pi:rw")
 else
   [ -d "${HOME}/.claude" ] && VOLUMES+=(-v "${HOME}/.claude:/home/dev/.claude:rw")
   [ -f "${HOME}/.claude.json" ] && VOLUMES+=(-v "${HOME}/.claude.json:/home/dev/.claude.json:rw")

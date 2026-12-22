@@ -139,6 +139,8 @@ Edit this when changing:
 - how launcher-chosen Claude settings are applied (`AI_CLI_CLAUDE_SETTINGS`)
 - how launcher-chosen Gemini settings are applied (`AI_CLI_GEMINI_SETTINGS`,
   written as root to `/etc/gemini-cli/settings.json`)
+- how the memory-bank rule reaches Pi (`pi-memory-bank-instruction.md` passed
+  with `--append-system-prompt`)
 
 Do not move host-specific logic here. This script runs inside the container.
 
@@ -207,6 +209,14 @@ does not already define `memory-bank-analyzer.toml`.
 Gemini subagent equivalent of the Claude `agents/memory-bank-analyzer.md`.
 Copied to `~/.gemini/agents/` by `start-ai-cli` at container startup.
 Keep in sync with the Claude subagent.
+
+### `pi-memory-bank-instruction.md`
+
+Pi's version of `memory-bank-instruction.md`. Pi has no subagents, so this
+version has Pi read the memory bank itself instead of delegating to
+`memory-bank-analyzer`. `start-ai-cli` passes it to `pi` with
+`--append-system-prompt`. Keep its rule in step with
+`memory-bank-instruction.md`.
 
 ### `agents/python-test-debugger.md`
 

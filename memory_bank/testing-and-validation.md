@@ -154,7 +154,7 @@ For this repo, “validated” should usually mean one of:
 There is no dedicated automated suite for:
 
 - host-side launcher behavior across platforms
-- end-to-end invocation of Claude/Codex/Gemini inside the built image
+- end-to-end invocation of Claude/Codex/Gemini/Pi inside the built image
 - README correctness
 
 When changing those areas, call out residual risk explicitly.

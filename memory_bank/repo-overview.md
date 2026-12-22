@@ -19,7 +19,7 @@ but the implementation also supports Codex and Gemini through launcher aliases.
 ## What Is In Scope
 
 - Building and updating the development image
-- Launching Claude, Codex, or Gemini inside the container
+- Launching Claude, Codex, Gemini, or Pi inside the container
 - Passing host auth/configuration through to the correct in-container location
 - Constraining Docker access so the coding agent cannot start obviously unsafe
   containers
@@ -43,7 +43,7 @@ should not look for web routes, API handlers, or business-domain models here.
 - `Makefile`: Build, update, test, install, and clean entry points
 - `Dockerfile`: Multi-stage image build and installed toolchain
 - `ai-cli-container`: Host launcher script, installed as `claude-container`,
-  `codex-container`, and `gemini-container` via hard links
+  `codex-container`, `gemini-container`, and `pi-container` via hard links
 - `~/.local/share/ai-cli-container/`: Host-installed launcher support assets
   created by `make install` (inference from `Makefile`)
 - `start-ai-cli`: Container entrypoint that starts the proxy and execs the tool
@@ -66,7 +66,8 @@ The implementation suggests these priorities, in order:
 ### Launcher selection is name-based
 
 `ai-cli-container` is the source script in the repo. `make install` copies it as
-`claude-container` and hard-links `codex-container` and `gemini-container` to it. The script uses its own
+`claude-container` and hard-links `codex-container`, `gemini-container`, and
+`pi-container` to it. The script uses its own
 basename to decide which CLI flavor to launch and which credentials/config
 directories to mount. `make install` also places host-side support assets under
 `~/.local/share/ai-cli-container/` for launcher features that need a stable host

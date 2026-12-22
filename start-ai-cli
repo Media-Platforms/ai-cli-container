@@ -28,7 +28,7 @@ if [ -n "${AI_CLI_GEMINI_SETTINGS:-}" ]; then
   chmod 644 /etc/gemini-cli/settings.json
 fi
 
-# Inject memory-bank support for Codex / Gemini CLI launches
+# Inject memory-bank support for Gemini CLI and Pi launches
 if [ $# -gt 0 ]; then
   case "$1" in
     gemini)
@@ -43,6 +43,15 @@ if [ $# -gt 0 ]; then
           [ -f "$DEST" ] || cp "$agent" "$DEST"
         done
         chown -R dev:dev /home/dev/.gemini
+      fi
+      ;;
+    pi)
+      # Pi has no subagents, so it gets a version of the memory-bank rule
+      # that has it read the memory bank itself.  Only an agent launch gets
+      # it, not subcommands such as "pi install" or "pi auth".
+      PI_INSTRUCTION=/home/dev/container-plugin/pi-memory-bank-instruction.md
+      if [ -f "$PI_INSTRUCTION" ] && { [ $# -eq 1 ] || [ "${2:0:1}" = "-" ]; }; then
+        set -- pi --append-system-prompt "$PI_INSTRUCTION" "${@:2}"
       fi
       ;;
   esac

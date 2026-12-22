@@ -24,6 +24,7 @@ install: build
 	install -m 755 ai-cli-container "$(INSTALL_DIR)/claude-container"
 	ln -f "$(INSTALL_DIR)/claude-container" "$(INSTALL_DIR)/codex-container"
 	ln -f "$(INSTALL_DIR)/claude-container" "$(INSTALL_DIR)/gemini-container"
+	ln -f "$(INSTALL_DIR)/claude-container" "$(INSTALL_DIR)/pi-container"
 	install -m 644 container-plugin/codex-agents/*.toml "$(SUPPORT_DIR)/codex-agents/"
 	install -m 644 container-plugin/memory-bank-instruction.md "$(SUPPORT_DIR)/memory-bank-instruction.md"
 	@echo "$(PATH)" | tr ":" "\n" | grep -Fqx -e "$(INSTALL_DIR)" -e "$(INSTALL_DIR_DISPLAY)" || { \
