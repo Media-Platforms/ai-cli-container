@@ -228,12 +228,15 @@ In gateway mode the launcher:
   and passes it into the container as `GEMINI_API_KEY`. A `GEMINI_API_KEY`
   exported on the host is never passed into the container, in any mode.
 - **Base URL:** passes `GOOGLE_GEMINI_BASE_URL` from the host environment, or
-  `ANTHROPIC_BASE_URL` when `GOOGLE_GEMINI_BASE_URL` is unset, and exits with
-  an error if neither is set. It does not read `ANTHROPIC_BASE_URL` from
-  `~/.claude/settings.json`; if you only set it there, export
-  `GOOGLE_GEMINI_BASE_URL` in your shell profile. Use the gateway's root URL,
-  without `/v1beta`. Gemini CLI's documentation requires HTTPS unless the URL
-  points to `localhost`.
+  `ANTHROPIC_BASE_URL` when `GOOGLE_GEMINI_BASE_URL` is unset. It does not
+  read `ANTHROPIC_BASE_URL` from `~/.claude/settings.json`; if you only set it
+  there, export `GOOGLE_GEMINI_BASE_URL` in your shell profile. If neither
+  variable is set, the launcher prints a warning and Gemini CLI uses its
+  Google authentication instead of the gateway. Use the gateway's root URL,
+  without `/v1beta`. The fallback copies `ANTHROPIC_BASE_URL` unchanged, so if
+  that URL includes a path, such as a pass-through prefix like `/anthropic`,
+  set `GOOGLE_GEMINI_BASE_URL` to the root URL. Gemini CLI's documentation
+  requires HTTPS unless the URL points to `localhost`.
 - **Auth type:** sets Gemini CLI's auth type to `gemini-api-key` inside the
   container. Gemini CLI sends requests to `GOOGLE_GEMINI_BASE_URL` only with
   that auth type. Without the override, an auth type saved in
@@ -250,7 +253,8 @@ In gateway mode the launcher:
 `AI_CLI_BACKEND` unset, `gemini-container` keeps using the Google
 authentication in `~/.gemini`. If your shell profile exports
 `AI_CLI_BACKEND=gateway` for Claude Code, `gemini-container` uses the gateway
-too. To use Google authentication for one session, run
+too whenever it finds a gateway URL. To use Google authentication for one
+session, run
 `AI_CLI_BACKEND= gemini-container`.
 
 The virtual key must be allowed to use the Gemini model names that Gemini CLI
@@ -262,15 +266,21 @@ other models with `router_settings.model_group_alias`. You can choose the
 conversation model with `gemini-container -m <model-id>`, but the background
 requests still use Gemini CLI's own model names.
 
-To check that the key can use a model, send a small billable request:
+To check that the key the launcher will use can call a model, send a small
+billable request. The first two lines look up the key in the same order as the
+launcher. Repeat the request for each model name Gemini CLI uses, such as
+`gemini-3.5-flash-lite`:
 
 ```bash
-KEY="$(security find-generic-password -s ai-gateway-virtual-key -w)"
+KEY="${AI_CLI_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}"
+[ -n "$KEY" ] || KEY="$(security find-generic-password -s AI_CLI_ANTHROPIC_API_KEY -w 2>/dev/null \
+  || security find-generic-password -s ai-gateway-virtual-key -w)"
 GATEWAY_URL="https://litellm.example.com"
+MODEL="gemini-3.1-pro-preview-customtools"
 
 printf 'x-goog-api-key: %s\n' "$KEY" | curl -sS -H @- \
   -H 'content-type: application/json' \
-  "$GATEWAY_URL/v1beta/models/gemini-3.1-pro-preview:generateContent" \
+  "$GATEWAY_URL/v1beta/models/$MODEL:generateContent" \
   -d '{"contents":[{"role":"user","parts":[{"text":"reply with ok"}]}]}'
 ```
 
@@ -291,7 +301,7 @@ The launcher script passes through these environment variables from your host if
 
 - **`AI_CLI_BACKEND`** - Which backend Claude Code uses: `bedrock`, `gateway`, or `anthropic`. `gateway` also routes `gemini-container` through the gateway
 - **`AI_CLI_ANTHROPIC_API_KEY`** - API key for the gateway backend, for Claude Code and Gemini CLI (falls back to macOS Keychain if not set)
-- **`ANTHROPIC_BASE_URL`** - Base URL for the gateway backend
+- **`ANTHROPIC_BASE_URL`** - Base URL for the gateway backend (passed only to `claude-container`; `gemini-container` uses it as the default gateway URL)
 - **`GOOGLE_GEMINI_BASE_URL`** - Base URL for Gemini CLI in gateway mode (defaults to `ANTHROPIC_BASE_URL`)
 - **`AWS_PROFILE`** - AWS profile to use (from `~/.aws/config`)
 - **`AWS_REGION`** - AWS region for API calls

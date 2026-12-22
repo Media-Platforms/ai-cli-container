@@ -243,22 +243,25 @@ elif [ "$TOOL_FLAVOR" = "gemini" ]; then
       # root URL as its Anthropic routes.
       GEMINI_GATEWAY_URL="${GOOGLE_GEMINI_BASE_URL:-${ANTHROPIC_BASE_URL:-}}"
       if [ -z "$GEMINI_GATEWAY_URL" ]; then
-        echo "Error: AI_CLI_BACKEND=gateway needs the gateway URL for Gemini CLI" >&2
-        echo "  Set GOOGLE_GEMINI_BASE_URL (or ANTHROPIC_BASE_URL) on the host" >&2
-        exit 1
+        # A shell profile may export AI_CLI_BACKEND=gateway for Claude Code
+        # while the URL is set only in ~/.claude/settings.json, so warn and
+        # keep Gemini CLI on Google authentication rather than exit.
+        echo "Warning: AI_CLI_BACKEND=gateway, but neither GOOGLE_GEMINI_BASE_URL nor ANTHROPIC_BASE_URL is set;" >&2
+        echo "  Gemini CLI will use its own Google authentication instead of the gateway" >&2
+      else
+        resolve_gateway_key
+        GEMINI_API_KEY="$AI_CLI_ANTHROPIC_API_KEY"
+        # Gemini CLI sends GOOGLE_GEMINI_BASE_URL requests only with the
+        # gemini-api-key auth type.  A selectedType in the mounted
+        # ~/.gemini/settings.json (such as oauth-personal after a Google
+        # sign-in) would otherwise take precedence over the environment.
+        # start-ai-cli writes this as a system settings file, which
+        # overrides the user settings.
+        GEMINI_SETTINGS_OVERRIDE='{"security": {"auth": {"selectedType": "gemini-api-key"}}}'
+        # These configure Vertex AI, which the gateway replaces.
+        GOOGLE_CLOUD_PROJECT=""
+        GOOGLE_CLOUD_LOCATION=""
       fi
-      resolve_gateway_key
-      GEMINI_API_KEY="$AI_CLI_ANTHROPIC_API_KEY"
-      # Gemini CLI sends GOOGLE_GEMINI_BASE_URL requests only with the
-      # gemini-api-key auth type.  A selectedType in the mounted
-      # ~/.gemini/settings.json (such as oauth-personal after a Google
-      # sign-in) would otherwise take precedence over the environment.
-      # start-ai-cli writes this as a system settings file, which overrides
-      # the user settings.
-      GEMINI_SETTINGS_OVERRIDE='{"security": {"auth": {"selectedType": "gemini-api-key"}}}'
-      # These configure Vertex AI, which the gateway replaces.
-      GOOGLE_CLOUD_PROJECT=""
-      GOOGLE_CLOUD_LOCATION=""
       ;;
     ""|bedrock|anthropic)
       ;;
@@ -268,11 +271,16 @@ elif [ "$TOOL_FLAVOR" = "gemini" ]; then
       exit 1
       ;;
   esac
-  # Gemini CLI receives the key as GEMINI_API_KEY.
+fi
+
+# Anthropic credentials and the Anthropic base URL are only meaningful to
+# Claude Code, so Codex and Gemini containers never receive them.  Gemini
+# CLI gets the gateway key as GEMINI_API_KEY instead.
+if [ "$TOOL_FLAVOR" != "claude" ]; then
   AI_CLI_ANTHROPIC_API_KEY=""
-else
-  # A gateway key is only meaningful to Claude Code and Gemini CLI.
-  AI_CLI_ANTHROPIC_API_KEY=""
+  ANTHROPIC_API_KEY=""
+  ANTHROPIC_AUTH_TOKEN=""
+  ANTHROPIC_BASE_URL=""
 fi
 
 # Get absolute path of current directory
