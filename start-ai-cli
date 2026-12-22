@@ -16,6 +16,18 @@ if [ -S "$REAL_SOCK" ]; then
   done
 fi
 
+# Apply the Gemini CLI settings the launcher chose for the selected backend.
+# Gemini CLI reads /etc/gemini-cli/settings.json as system settings, which
+# take precedence over the mounted ~/.gemini/settings.json.  It ignores that
+# file unless root owns it and its directories, so it is written here, before
+# the privilege drop.  This runs for any command, so Gemini CLI started from
+# "gemini-container bash" uses the same settings.
+if [ -n "${AI_CLI_GEMINI_SETTINGS:-}" ]; then
+  install -d -m 755 /etc/gemini-cli
+  printf '%s\n' "$AI_CLI_GEMINI_SETTINGS" > /etc/gemini-cli/settings.json
+  chmod 644 /etc/gemini-cli/settings.json
+fi
+
 # Inject memory-bank support for Codex / Gemini CLI launches
 if [ $# -gt 0 ]; then
   case "$1" in

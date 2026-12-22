@@ -94,6 +94,9 @@ When `AI_CLI_BACKEND` is unset the launcher infers the backend: Bedrock if
 `CLAUDE_CODE_USE_BEDROCK` is set, otherwise the gateway if `ANTHROPIC_BASE_URL`
 or `AI_CLI_ANTHROPIC_API_KEY` is set, otherwise the Anthropic API.
 
+`gemini-container` also accepts `AI_CLI_BACKEND=gateway`; see
+[Using the gateway with Gemini CLI](#using-the-gateway-with-gemini-cli).
+
 ### Configuring a LiteLLM gateway
 
 A LiteLLM gateway for Claude Code must expose Anthropic-compatible endpoints,
@@ -201,21 +204,113 @@ AI_CLI_BACKEND=gateway claude-container \
 grep -E 'API error|dispatching|gatewayDiscovery' claude-debug.log
 ```
 
+### Using the gateway with Gemini CLI
+
+`gemini-container` can send Gemini CLI requests through the same LiteLLM
+gateway. The gateway must serve LiteLLM's Google GenAI routes,
+`POST /v1beta/models/<model>:generateContent` and
+`:streamGenerateContent` (LiteLLM v1.73.6 and later). See LiteLLM's
+[Gemini CLI tutorial](https://docs.litellm.ai/docs/tutorials/litellm_gemini_cli).
+
+Unlike `claude-container`, `gemini-container` uses the gateway only when
+`AI_CLI_BACKEND=gateway` is set. It does not infer the gateway from other
+variables:
+
+```bash
+export GOOGLE_GEMINI_BASE_URL="https://litellm.example.com"
+AI_CLI_BACKEND=gateway gemini-container
+```
+
+In gateway mode the launcher:
+
+- **Key:** uses the same virtual key as Claude Code, looked up in the order
+  listed in [Store the virtual key on the host](#1-store-the-virtual-key-on-the-host),
+  and passes it into the container as `GEMINI_API_KEY`. A `GEMINI_API_KEY`
+  exported on the host is never passed into the container, in any mode.
+- **Base URL:** passes `GOOGLE_GEMINI_BASE_URL` from the host environment, or
+  `ANTHROPIC_BASE_URL` when `GOOGLE_GEMINI_BASE_URL` is unset. It does not
+  read `ANTHROPIC_BASE_URL` from `~/.claude/settings.json`; if you only set it
+  there, export `GOOGLE_GEMINI_BASE_URL` in your shell profile. If neither
+  variable is set, the launcher prints a warning and Gemini CLI uses its
+  Google authentication instead of the gateway. Use the gateway's root URL,
+  without `/v1beta`. The fallback copies `ANTHROPIC_BASE_URL` unchanged, so if
+  that URL includes a path, such as a pass-through prefix like `/anthropic`,
+  set `GOOGLE_GEMINI_BASE_URL` to the root URL. Gemini CLI's documentation
+  requires HTTPS unless the URL points to `localhost`.
+- **Auth type:** sets Gemini CLI's auth type to `gemini-api-key` inside the
+  container. Gemini CLI sends requests to `GOOGLE_GEMINI_BASE_URL` only with
+  that auth type. Without the override, an auth type saved in
+  `~/.gemini/settings.json`, such as `oauth-personal` after a Google sign-in,
+  would take precedence over the environment. The container writes the
+  setting to `/etc/gemini-cli/settings.json`, which Gemini CLI reads as system
+  settings that override user settings. Your `~/.gemini/settings.json` is not
+  modified. This step requires an image built from this version of the repo,
+  so run `make install` again after updating.
+- **Vertex AI:** does not pass `GOOGLE_CLOUD_PROJECT` or
+  `GOOGLE_CLOUD_LOCATION`.
+
+`bedrock` and `anthropic` are Claude backends; with either value, or with
+`AI_CLI_BACKEND` unset, `gemini-container` keeps using the Google
+authentication in `~/.gemini`. If your shell profile exports
+`AI_CLI_BACKEND=gateway` for Claude Code, `gemini-container` uses the gateway
+too whenever it finds a gateway URL. To use Google authentication for one
+session, run
+`AI_CLI_BACKEND= gemini-container`.
+
+The virtual key must be allowed to use the Gemini model names that Gemini CLI
+requests. These depend on the Gemini CLI version: version 0.74.1 requested
+`gemini-3.1-pro-preview-customtools` for the conversation and
+`gemini-3.5-flash-lite` for model routing and other background requests. Ask
+the LiteLLM administrator to grant access to those names or to map them to
+other models with `router_settings.model_group_alias`. You can choose the
+conversation model with `gemini-container -m <model-id>`, but the background
+requests still use Gemini CLI's own model names.
+
+To check that the key the launcher will use can call a model, send a small
+billable request. The first two lines look up the key in the same order as the
+launcher. Repeat the request for each model name Gemini CLI uses, such as
+`gemini-3.5-flash-lite`:
+
+```bash
+KEY="${AI_CLI_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}"
+[ -n "$KEY" ] || KEY="$(security find-generic-password -s AI_CLI_ANTHROPIC_API_KEY -w 2>/dev/null \
+  || security find-generic-password -s ai-gateway-virtual-key -w)"
+GATEWAY_URL="https://litellm.example.com"
+MODEL="gemini-3.1-pro-preview-customtools"
+
+printf 'x-goog-api-key: %s\n' "$KEY" | curl -sS -H @- \
+  -H 'content-type: application/json' \
+  "$GATEWAY_URL/v1beta/models/$MODEL:generateContent" \
+  -d '{"contents":[{"role":"user","parts":[{"text":"reply with ok"}]}]}'
+```
+
+A `404` usually means the gateway does not serve the Google GenAI routes. Then
+check the container end to end:
+
+```bash
+AI_CLI_BACKEND=gateway gemini-container --skip-trust -p "reply with ok"
+```
+
+Gemini CLI refuses to run non-interactively in a folder that is not listed in
+`~/.gemini/trustedFolders.json`; `--skip-trust` trusts the current folder for
+that one run.
+
 ### Environment Variables
 
 The launcher script passes through these environment variables from your host if set:
 
-- **`AI_CLI_BACKEND`** - Which backend Claude Code uses: `bedrock`, `gateway`, or `anthropic`
-- **`AI_CLI_ANTHROPIC_API_KEY`** - API key for the gateway backend (falls back to macOS Keychain if not set)
-- **`ANTHROPIC_BASE_URL`** - Base URL for the gateway backend
+- **`AI_CLI_BACKEND`** - Which backend Claude Code uses: `bedrock`, `gateway`, or `anthropic`. `gateway` also routes `gemini-container` through the gateway
+- **`AI_CLI_ANTHROPIC_API_KEY`** - API key for the gateway backend, for Claude Code and Gemini CLI (falls back to macOS Keychain if not set)
+- **`ANTHROPIC_BASE_URL`** - Base URL for the gateway backend (passed only to `claude-container`; `gemini-container` uses it as the default gateway URL)
+- **`GOOGLE_GEMINI_BASE_URL`** - Base URL for Gemini CLI in gateway mode (defaults to `ANTHROPIC_BASE_URL`)
 - **`AWS_PROFILE`** - AWS profile to use (from `~/.aws/config`)
 - **`AWS_REGION`** - AWS region for API calls
 - **`CLAUDE_CODE_USE_BEDROCK`** - Set to `1` to use AWS Bedrock instead of Anthropic API
 - **`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY`** - Set to `1` to list the gateway's models (defaults to `1` for the gateway backend)
 - **`CLAUDE_CODE_ATTRIBUTION_HEADER`** - Set to `0` to drop Claude Code's attribution header (defaults to `0` for the gateway backend)
 - **`AI_CLI_GITHUB_TOKEN`** - GitHub personal access token for `gh` CLI (passed as `GITHUB_TOKEN` inside the container, falls back to macOS Keychain if not set)
-- **`GOOGLE_CLOUD_PROJECT`** - Google Cloud project ID for Gemini CLI Vertex usage
-- **`GOOGLE_CLOUD_LOCATION`** - Google Cloud region for Gemini CLI Vertex usage
+- **`GOOGLE_CLOUD_PROJECT`** - Google Cloud project ID for Gemini CLI Vertex usage (not passed in gateway mode)
+- **`GOOGLE_CLOUD_LOCATION`** - Google Cloud region for Gemini CLI Vertex usage (not passed in gateway mode)
 - **`OPENAI_API_KEY`** - OpenAI API key for Codex CLI (falls back to macOS Keychain if not set)
 
 API keys and tokens are handed to `docker run` by name rather than by value, so their values do not show up in the host process list where any local user could read them with `ps`. They are still visible in `docker inspect` of the dev container, because Docker stores a container's environment in its spec.
@@ -450,6 +545,8 @@ codex-container
 ### Gemini CLI not authenticating
 
 `gemini-container` mounts `~/.gemini` and `~/.config/gcloud` into the container so existing Gemini CLI and Google Cloud authentication can be reused there. For Vertex, it also passes through `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` when they are set on the host.
+
+With `AI_CLI_BACKEND=gateway`, Gemini CLI uses the LiteLLM gateway instead of Google authentication; see [Using the gateway with Gemini CLI](#using-the-gateway-with-gemini-cli). If gateway requests are rejected, check which key the launcher picked up, as described in [Claude Code not reaching the gateway](#claude-code-not-reaching-the-gateway): both tools use the same key.
 
 ### Claude Code not authenticating
 
