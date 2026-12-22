@@ -91,8 +91,9 @@ AI_CLI_BACKEND=gateway claude-container
 ```
 
 When `AI_CLI_BACKEND` is unset the launcher infers the backend: Bedrock if
-`CLAUDE_CODE_USE_BEDROCK` is set, otherwise the gateway if `ANTHROPIC_BASE_URL`
-or `AI_CLI_ANTHROPIC_API_KEY` is set, otherwise the Anthropic API.
+`CLAUDE_CODE_USE_BEDROCK` is set, otherwise the gateway if `AI_CLI_GATEWAY_URL`,
+`ANTHROPIC_BASE_URL`, `AI_CLI_GATEWAY_API_KEY`, or `AI_CLI_ANTHROPIC_API_KEY`
+is set, otherwise the Anthropic API.
 
 `gemini-container` also accepts `AI_CLI_BACKEND=gateway`; see
 [Using the gateway with Gemini CLI](#using-the-gateway-with-gemini-cli).
@@ -103,14 +104,32 @@ A LiteLLM gateway for Claude Code must expose Anthropic-compatible endpoints,
 including `POST /v1/messages`. The container uses a virtual key from the host
 and never requires a key to be written into the image or copied into a project.
 
+Every launcher that supports the gateway (currently `claude-container` and
+`gemini-container`) uses the same virtual key and the same gateway URL. To
+configure the URL once for all of them, export these in your shell profile:
+
+```bash
+export AI_CLI_BACKEND=gateway
+export AI_CLI_GATEWAY_URL="https://litellm.example.com"
+```
+
+`AI_CLI_GATEWAY_URL` is the gateway's root URL, without `/v1`. The launcher
+passes it to each tool in the form that tool reads: as `ANTHROPIC_BASE_URL` for
+Claude Code and as `GOOGLE_GEMINI_BASE_URL` for Gemini CLI. If you set a tool's
+own variable on the host, that value takes precedence over
+`AI_CLI_GATEWAY_URL`. An `ANTHROPIC_BASE_URL` in the `env` block of
+`~/.claude/settings.json` also takes precedence, because Claude Code applies
+that block over the container's environment.
+
 #### 1. Store the virtual key on the host
 
 The launcher looks for a gateway key in this order:
 
-1. `AI_CLI_ANTHROPIC_API_KEY` in the host environment
-2. `ANTHROPIC_API_KEY` in the host environment
-3. macOS Keychain item `AI_CLI_ANTHROPIC_API_KEY`
-4. macOS Keychain item `ai-gateway-virtual-key`
+1. `AI_CLI_GATEWAY_API_KEY` in the host environment
+2. `AI_CLI_ANTHROPIC_API_KEY` in the host environment (the older name, still read)
+3. `ANTHROPIC_API_KEY` in the host environment
+4. macOS Keychain item `AI_CLI_ANTHROPIC_API_KEY`
+5. macOS Keychain item `ai-gateway-virtual-key`
 
 Use one Keychain item rather than an exported key where possible. If your host
 `apiKeyHelper` already reads `ai-gateway-virtual-key`, store the container key
@@ -122,12 +141,12 @@ Access to create or update a generic password item with:
 - **Password:** the LiteLLM virtual key
 
 A stale exported key wins over either Keychain item, so unset
-`AI_CLI_ANTHROPIC_API_KEY` and `ANTHROPIC_API_KEY` when you intend to use the
-Keychain.
+`AI_CLI_GATEWAY_API_KEY`, `AI_CLI_ANTHROPIC_API_KEY`, and `ANTHROPIC_API_KEY`
+when you intend to use the Keychain.
 
-The launcher passes the selected key to the container as
-`AI_CLI_ANTHROPIC_API_KEY` and replaces any host `apiKeyHelper` with
-`printenv AI_CLI_ANTHROPIC_API_KEY`. This makes Claude Code send the key both
+For Claude Code, the launcher passes the selected key to the container as
+`AI_CLI_GATEWAY_API_KEY` and replaces any host `apiKeyHelper` with
+`printenv AI_CLI_GATEWAY_API_KEY`. This makes Claude Code send the key both
 as `x-api-key` and as a bearer token. Do not set `ANTHROPIC_AUTH_TOKEN` for
 this configuration, and do not set both `ANTHROPIC_API_KEY` and
 `ANTHROPIC_AUTH_TOKEN`: Claude Code treats those as conflicting credentials.
@@ -135,7 +154,10 @@ this configuration, and do not set both `ANTHROPIC_API_KEY` and
 #### 2. Configure the base URL and model names
 
 Put the LiteLLM URL and the model IDs exposed by the gateway in the host
-`~/.claude/settings.json`. That directory is mounted into the container.
+`~/.claude/settings.json`. That directory is mounted into the container. If
+you export `AI_CLI_GATEWAY_URL`, the `ANTHROPIC_BASE_URL` entry is needed only
+for Claude Code on the host. When both are set, the container uses the
+`settings.json` value, so keep them the same.
 
 ```json
 {
@@ -176,11 +198,14 @@ AI_CLI_BACKEND=gateway claude-container -p "reply with ok"
 Before launching, check that the virtual key can invoke the model names in your
 settings. `GET /v1/models` is useful for discovering model IDs, but a gateway
 may list models that the key is not authorized to invoke. This command sends a
-small billable request and verifies actual access:
+small billable request and verifies actual access. The first two lines look up
+the key in the same order as the launcher:
 
 ```bash
-KEY="$(security find-generic-password -s ai-gateway-virtual-key -w)"
-GATEWAY_URL="https://litellm.example.com"
+KEY="${AI_CLI_GATEWAY_API_KEY:-${AI_CLI_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}}"
+[ -n "$KEY" ] || KEY="$(security find-generic-password -s AI_CLI_ANTHROPIC_API_KEY -w 2>/dev/null \
+  || security find-generic-password -s ai-gateway-virtual-key -w)"
+GATEWAY_URL="${AI_CLI_GATEWAY_URL:-https://litellm.example.com}"
 
 printf 'x-api-key: %s\n' "$KEY" | curl -sS -H @- \
   -H 'content-type: application/json' \
@@ -217,7 +242,7 @@ Unlike `claude-container`, `gemini-container` uses the gateway only when
 variables:
 
 ```bash
-export GOOGLE_GEMINI_BASE_URL="https://litellm.example.com"
+export AI_CLI_GATEWAY_URL="https://litellm.example.com"
 AI_CLI_BACKEND=gateway gemini-container
 ```
 
@@ -228,15 +253,11 @@ In gateway mode the launcher:
   and passes it into the container as `GEMINI_API_KEY`. A `GEMINI_API_KEY`
   exported on the host is never passed into the container, in any mode.
 - **Base URL:** passes `GOOGLE_GEMINI_BASE_URL` from the host environment, or
-  `ANTHROPIC_BASE_URL` when `GOOGLE_GEMINI_BASE_URL` is unset. It does not
-  read `ANTHROPIC_BASE_URL` from `~/.claude/settings.json`; if you only set it
-  there, export `GOOGLE_GEMINI_BASE_URL` in your shell profile. If neither
-  variable is set, the launcher prints a warning and Gemini CLI uses its
-  Google authentication instead of the gateway. Use the gateway's root URL,
-  without `/v1beta`. The fallback copies `ANTHROPIC_BASE_URL` unchanged, so if
-  that URL includes a path, such as a pass-through prefix like `/anthropic`,
-  set `GOOGLE_GEMINI_BASE_URL` to the root URL. Gemini CLI's documentation
-  requires HTTPS unless the URL points to `localhost`.
+  else `AI_CLI_GATEWAY_URL`. It does not read the URL from
+  `~/.claude/settings.json`. If neither variable is set, the launcher prints a
+  warning and Gemini CLI uses its Google authentication instead of the
+  gateway. Use the gateway's root URL, without `/v1beta`. Gemini CLI's
+  documentation requires HTTPS unless the URL points to `localhost`.
 - **Auth type:** sets Gemini CLI's auth type to `gemini-api-key` inside the
   container. Gemini CLI sends requests to `GOOGLE_GEMINI_BASE_URL` only with
   that auth type. Without the override, an auth type saved in
@@ -272,10 +293,10 @@ launcher. Repeat the request for each model name Gemini CLI uses, such as
 `gemini-3.5-flash-lite`:
 
 ```bash
-KEY="${AI_CLI_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}"
+KEY="${AI_CLI_GATEWAY_API_KEY:-${AI_CLI_ANTHROPIC_API_KEY:-${ANTHROPIC_API_KEY:-}}}"
 [ -n "$KEY" ] || KEY="$(security find-generic-password -s AI_CLI_ANTHROPIC_API_KEY -w 2>/dev/null \
   || security find-generic-password -s ai-gateway-virtual-key -w)"
-GATEWAY_URL="https://litellm.example.com"
+GATEWAY_URL="${AI_CLI_GATEWAY_URL:-https://litellm.example.com}"
 MODEL="gemini-3.1-pro-preview-customtools"
 
 printf 'x-goog-api-key: %s\n' "$KEY" | curl -sS -H @- \
@@ -300,9 +321,11 @@ that one run.
 The launcher script passes through these environment variables from your host if set:
 
 - **`AI_CLI_BACKEND`** - Which backend Claude Code uses: `bedrock`, `gateway`, or `anthropic`. `gateway` also routes `gemini-container` through the gateway
-- **`AI_CLI_ANTHROPIC_API_KEY`** - API key for the gateway backend, for Claude Code and Gemini CLI (falls back to macOS Keychain if not set)
-- **`ANTHROPIC_BASE_URL`** - Base URL for the gateway backend (passed only to `claude-container`; `gemini-container` uses it as the default gateway URL)
-- **`GOOGLE_GEMINI_BASE_URL`** - Base URL for Gemini CLI in gateway mode (defaults to `ANTHROPIC_BASE_URL`)
+- **`AI_CLI_GATEWAY_URL`** - Root URL of the LiteLLM gateway, used by every launcher in gateway mode (overridden per tool by `ANTHROPIC_BASE_URL` and `GOOGLE_GEMINI_BASE_URL`)
+- **`AI_CLI_GATEWAY_API_KEY`** - Gateway virtual key, used by every launcher in gateway mode (falls back to `AI_CLI_ANTHROPIC_API_KEY`, `ANTHROPIC_API_KEY`, then the macOS Keychain)
+- **`AI_CLI_ANTHROPIC_API_KEY`** - Older name for `AI_CLI_GATEWAY_API_KEY`, still read
+- **`ANTHROPIC_BASE_URL`** - Gateway base URL for Claude Code, overriding `AI_CLI_GATEWAY_URL` (passed only to `claude-container`)
+- **`GOOGLE_GEMINI_BASE_URL`** - Gateway base URL for Gemini CLI, overriding `AI_CLI_GATEWAY_URL`
 - **`AWS_PROFILE`** - AWS profile to use (from `~/.aws/config`)
 - **`AWS_REGION`** - AWS region for API calls
 - **`CLAUDE_CODE_USE_BEDROCK`** - Set to `1` to use AWS Bedrock instead of Anthropic API
@@ -561,14 +584,16 @@ Run Claude Code once on your host to set up authentication, or manually place yo
 ### Claude Code not reaching the gateway
 
 If `AI_CLI_BACKEND=gateway` requests go to `api.anthropic.com` instead of your
-gateway, the launcher found no base URL: set `ANTHROPIC_BASE_URL` on the host or
-add it to the `env` block of `~/.claude/settings.json`. The launcher warns when
-it can find neither.
+gateway, the launcher found no base URL: set `AI_CLI_GATEWAY_URL` or
+`ANTHROPIC_BASE_URL` on the host, or add `ANTHROPIC_BASE_URL` to the `env`
+block of `~/.claude/settings.json`. The launcher warns when it can find none of
+them.
 
 If the gateway rejects requests as unauthenticated, check which key the launcher
-picked up: `AI_CLI_ANTHROPIC_API_KEY` and `ANTHROPIC_API_KEY` both win over the
-Keychain entries, so a stale value exported in your shell will shadow a freshly
-rotated key. The LiteLLM setup and model-access checks are in
+picked up: `AI_CLI_GATEWAY_API_KEY`, `AI_CLI_ANTHROPIC_API_KEY`, and
+`ANTHROPIC_API_KEY` all win over the Keychain entries, so a stale value exported
+in your shell will shadow a freshly rotated key. The LiteLLM setup and
+model-access checks are in
 [Configuring a LiteLLM gateway](#configuring-a-litellm-gateway).
 
 ## Container Plugin

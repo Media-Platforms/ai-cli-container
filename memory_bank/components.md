@@ -81,6 +81,16 @@ unset. Each case owns the full set of Anthropic environment variables it passes
 through, including clearing the ones that belong to the other backends, so a
 host environment configured for one backend cannot leak into another.
 
+The gateway has one root URL, `AI_CLI_GATEWAY_URL`, and one virtual key,
+resolved by `resolve_gateway_key` into `AI_CLI_GATEWAY_API_KEY` (falling back to
+the older `AI_CLI_ANTHROPIC_API_KEY`, then `ANTHROPIC_API_KEY`, then the
+Keychain). Each tool's gateway case turns them into the variables that tool
+reads, and a tool's own base URL variable on the host overrides the shared URL.
+A tool that is added later should take its gateway settings from these two
+values rather than introduce its own URL and key lookup. Claude Code applies
+the `env` block of `~/.claude/settings.json` over its process environment, so
+an `ANTHROPIC_BASE_URL` there overrides the one the launcher passes.
+
 For `gemini-container`, only an explicit `AI_CLI_BACKEND=gateway` selects the
 gateway; `bedrock`, `anthropic`, and unset leave Gemini CLI on its own Google
 authentication. A shell profile may export `AI_CLI_BACKEND=gateway` for Claude
@@ -89,7 +99,7 @@ gateway case finds no base URL it warns and keeps Google authentication rather
 than exiting. Otherwise the gateway case uses the same `resolve_gateway_key`
 lookup as Claude and passes the key as `GEMINI_API_KEY`. It passes the base
 URL as `GOOGLE_GEMINI_BASE_URL`, taken from the host's `GOOGLE_GEMINI_BASE_URL`
-or else `ANTHROPIC_BASE_URL`. It clears
+or else `AI_CLI_GATEWAY_URL`. It clears
 `GOOGLE_CLOUD_PROJECT`/`GOOGLE_CLOUD_LOCATION`, and sends
 `AI_CLI_GEMINI_SETTINGS` to force the `gemini-api-key` auth type. Gemini CLI
 uses `GOOGLE_GEMINI_BASE_URL` only with that auth type, and a `selectedType`
@@ -98,22 +108,24 @@ environment. Gemini CLI's own `gateway` auth type is not used because version
 0.74.1 rejects it in non-interactive mode ("Invalid auth method selected.").
 The launcher initializes `GEMINI_API_KEY` to empty, so a host value is never
 passed through. After the flavor branches it also clears `ANTHROPIC_API_KEY`,
-`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, and `AI_CLI_ANTHROPIC_API_KEY`
-for Codex and Gemini, so Anthropic credentials reach only Claude containers.
+`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, and `AI_CLI_GATEWAY_API_KEY` for
+Codex and Gemini, so Anthropic credentials reach only Claude containers.
+`AI_CLI_ANTHROPIC_API_KEY` is only read as an input and is never passed into a
+container.
 
 Settings that must override the mounted `~/.claude/settings.json` travel to the
 container in `AI_CLI_CLAUDE_SETTINGS`, which `start-ai-cli` passes to
 `claude --settings`. That is how a host `apiKeyHelper` — normally a macOS
 `security` call that cannot run in the container — gets replaced: with nothing
-for Bedrock, and with `printenv AI_CLI_ANTHROPIC_API_KEY` for the gateway. Keep
+for Bedrock, and with `printenv AI_CLI_GATEWAY_API_KEY` for the gateway. Keep
 that variable a small, launcher-authored JSON object.
 
-The gateway key travels in `AI_CLI_ANTHROPIC_API_KEY` rather than in
-`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on purpose: each of those sends
-the key only one way, as an `x-api-key` header or as a bearer token, and setting
-both makes Claude Code warn that the credentials conflict. An `apiKeyHelper`
-sends both headers, which is what the host setup does and what LiteLLM-style
-proxies expect.
+For Claude Code, the gateway key travels in `AI_CLI_GATEWAY_API_KEY` rather
+than in `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` on purpose: each of those
+sends the key only one way, as an `x-api-key` header or as a bearer token, and
+setting both makes Claude Code warn that the credentials conflict. An
+`apiKeyHelper` sends both headers, which is what the host setup does and what
+LiteLLM-style proxies expect.
 
 ### `start-ai-cli`
 

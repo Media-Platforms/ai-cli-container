@@ -29,6 +29,8 @@ the host and performs these steps:
    gateway key from the environment or macOS Keychain. For Gemini, only an
    explicit `AI_CLI_BACKEND=gateway` selects the gateway; it resolves the
    same key with `resolve_gateway_key` and passes it as `GEMINI_API_KEY`.
+   Both take the gateway URL from `AI_CLI_GATEWAY_URL` unless the tool's own
+   base URL variable is set on the host.
 6. Build a set of bind mounts based on the current directory and which optional
    host config paths exist.
 7. If the current directory is a Docker Compose project, derive service names
